@@ -1,0 +1,45 @@
+# Qualcomm QCS6490 Kryo octa core Adreno 643 compute module on Raspberry Pi CM5 IO Board, 1x GbE WiFi6/BT 4K HDMI
+declare -g BOARD_NAME="CM-Q64 on RPi CM5 IO"
+declare -g BOARD_VENDOR="radxa"
+declare -g BOARD_MAINTAINER=""
+declare -g INTRODUCED="2025"
+declare -g BOARDFAMILY="qcs6490"
+declare -g KERNEL_TARGET="vendor"
+declare -g KERNEL_TEST_TARGET="vendor"
+declare -g BOOTCONFIG="none"
+declare -g IMAGE_PARTITION_TABLE="gpt"
+enable_extension "radxa-aic8800"
+AIC8800_TYPE="usb"
+
+# Use the full firmware, complete linux-firmware plus Armbian's (for qcom/qcs6490/a660_zap.mbn)
+declare -g BOARD_FIRMWARE_INSTALL="-full"
+
+# Only the vendor kernel has this DTB.
+declare -g BOOT_FDT_FILE="qcom/qcs6490-radxa-cm-q64-rpi-cm5-io.dtb"
+declare -g OVERLAY_PREFIX="qcs6490"
+
+# No source ships CM-Q64 DSP firmware or sound topology. Reuse the Dragon Q6A files from armbian-firmware-full.
+function pre_customize_image__radxa-cm-q64_firmware_symlinks() {
+	declare fw="${SDCARD}/lib/firmware/qcom/qcs6490"
+	display_alert "Linking firmware" "${BOARD}: Dragon Q6A DSP firmware and sound topology" "info"
+	run_host_command_logged ln -sfnv dragon-q6a "${fw}/radxa/cm-q64"
+	run_host_command_logged ln -sfv QCS6490-Radxa-Dragon-Q6A-tplg.bin "${fw}/QCS6490-Radxa-CM-Q64-tplg.bin"
+}
+
+function post_family_tweaks_bsp__radxa-cm-q64_bsp_firmware_in_initrd() {
+	display_alert "Adding to bsp-cli" "${BOARD}: firmware in initrd" "info"
+	declare file_added_to_bsp_destination # will be filled in by add_file_from_stdin_to_bsp_destination
+	add_file_from_stdin_to_bsp_destination "/etc/initramfs-tools/hooks/initramfs-hook-qcs6490-fw" <<- 'FIRMWARE_HOOK'
+		#!/bin/bash
+		[[ "$1" == "prereqs" ]] && exit 0
+		. /usr/share/initramfs-tools/hook-functions
+		add_firmware "qcom/qcs6490/a660_zap.mbn" # extra one for gpu
+		add_firmware "qcom/a660_sqe.fw" # extra one for dpu
+		add_firmware "qcom/a660_gmu.bin" # extra one for gpu gmu
+		add_firmware "qcom/qcm6490/qupv3fw.elf" # extra one for qup i2c/spi serial engines
+		add_firmware "qcom/qcs6490/radxa/cm-q64/adsp.mbn" # extra one for remoteproc0
+		add_firmware "qcom/qcs6490/radxa/cm-q64/cdsp.mbn" # extra one for remoteproc1
+		add_firmware "qcom/qcs6490/QCS6490-Radxa-CM-Q64-tplg.bin" # extra one for sound
+	FIRMWARE_HOOK
+	run_host_command_logged chmod -v +x "${file_added_to_bsp_destination}"
+}
